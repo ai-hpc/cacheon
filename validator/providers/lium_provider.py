@@ -20,7 +20,7 @@ class LiumProvider:
     """GpuProvider backed by ``lium-sdk``."""
 
     name = "lium"
-    READY_TIMEOUT_S = 120
+    READY_TIMEOUT_S = 360
 
     def __init__(self, api_key: str, *, preferred_gpu: str | None = None) -> None:
         from lium.sdk import Lium, Config
