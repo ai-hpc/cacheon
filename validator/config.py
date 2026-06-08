@@ -121,6 +121,14 @@ S3_PREFIX: str = os.environ.get("CACHEON_S3_PREFIX", "state-mainnet")
 SKIP_S3: bool = os.environ.get("CACHEON_SKIP_S3", "0") == "1"
 """When True, ``gpu_eval`` skips Hippius S3 download and upload (local pod testing)."""
 
+BASELINE_CACHE_DIR: str = os.environ.get("CACHEON_BASELINE_CACHE_DIR", "")
+"""Host directory for persisting baseline eval results (JSON).
+When set, gpu_eval saves BaselineCache to ``{dir}/{cache_key}.json`` after a
+fresh baseline run and loads from it on subsequent runs with the same
+block_hash + baseline_digest + PROMPT_ENGINE_VERSION — skipping the 12-min
+vLLM baseline container entirely.
+"""
+
 # --------------------------------------------------------------------------- #
 # Winner defender-advantage window
 # --------------------------------------------------------------------------- #

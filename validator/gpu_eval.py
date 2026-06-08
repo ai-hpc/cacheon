@@ -15,6 +15,7 @@ Env vars:
     CACHEON_BASELINE_DIGEST    (required)
     CACHEON_GPU_COUNT          (default: 8, auto-detect via nvidia-smi)
     CACHEON_VLLM_CACHE_DIR     (optional; host path for vLLM torch.compile cache)
+    CACHEON_BASELINE_CACHE_DIR (optional; host path for persisted baseline JSON cache)
     HIPPIUS_ACCESS_KEY         (required for S3 unless CACHEON_SKIP_S3=1)
     HIPPIUS_SECRET_KEY         (required for S3 unless CACHEON_SKIP_S3=1)
     CACHEON_SKIP_S3            (default: 0; set 1 for local pod testing without S3)
@@ -219,28 +220,67 @@ def main() -> int:
 
     update_progress(state_dir, phase="baseline_running", image=baseline_image)
     _upload_progress(state_dir)
-    try:
-        eval_baseline = run_baseline(
-            eval_prompts,
-            baseline_image=baseline_image,
-            baseline_digest=baseline_digest,
-            model_volume=model_volume,
-            gpu_count=gpu_count,
-            block_hash=block_hash,
-            evaluation_block=block,
-            state_dir=state_dir,
-        )
-    except Exception as exc:
-        logger.exception("Baseline failed: %s", exc)
-        update_progress(
-            state_dir,
-            phase="baseline_failed",
-            error=str(exc),
-            challengers_affected=len(eval_job.challengers),
-        )
-        _upload_state(state_dir)
-        _upload_progress(state_dir)
-        return 4
+
+    # ------------------------------------------------------------------
+    # Baseline cache: skip the 12-min vLLM container if a cached result
+    # exists for this (block_hash, baseline_digest, prompt_version) key.
+    # ------------------------------------------------------------------
+    import json as _json
+    from .baseline import BaselineCache, derive_cache_key
+
+    _baseline_cache_dir = validator_config.BASELINE_CACHE_DIR
+    _cache_key = derive_cache_key(block_hash, baseline_digest)
+    _cache_file = (
+        Path(_baseline_cache_dir) / f"{_cache_key}.json"
+        if _baseline_cache_dir
+        else None
+    )
+
+    eval_baseline: BaselineCache | None = None
+    if _cache_file and _cache_file.exists():
+        try:
+            eval_baseline = BaselineCache.from_dict(_json.loads(_cache_file.read_text()))
+            logger.info(
+                "Loaded baseline from cache: key=%s file=%s (%d prompts)",
+                _cache_key,
+                _cache_file,
+                len(eval_baseline.results),
+            )
+        except Exception as exc:
+            logger.warning("Baseline cache load failed (%s), re-running baseline", exc)
+            eval_baseline = None
+
+    if eval_baseline is None:
+        try:
+            eval_baseline = run_baseline(
+                eval_prompts,
+                baseline_image=baseline_image,
+                baseline_digest=baseline_digest,
+                model_volume=model_volume,
+                gpu_count=gpu_count,
+                block_hash=block_hash,
+                evaluation_block=block,
+                state_dir=state_dir,
+            )
+        except Exception as exc:
+            logger.exception("Baseline failed: %s", exc)
+            update_progress(
+                state_dir,
+                phase="baseline_failed",
+                error=str(exc),
+                challengers_affected=len(eval_job.challengers),
+            )
+            _upload_state(state_dir)
+            _upload_progress(state_dir)
+            return 4
+
+        if _cache_file:
+            try:
+                _cache_file.parent.mkdir(parents=True, exist_ok=True)
+                _cache_file.write_text(_json.dumps(eval_baseline.to_dict()))
+                logger.info("Saved baseline to cache: key=%s file=%s", _cache_key, _cache_file)
+            except Exception as exc:
+                logger.warning("Baseline cache save failed: %s", exc)
 
     update_progress(state_dir, phase="baseline_complete")
     _upload_state(state_dir)
