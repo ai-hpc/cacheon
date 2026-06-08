@@ -41,6 +41,7 @@ from .docker_eval import (
     stop_scoring_baseline,
     _dq_record,
 )
+from .content_fingerprint import load_fingerprint_registry
 from .state import EvaluationRecord, ValidatorState, append_winner_history
 
 from .eval_progress import (
@@ -165,6 +166,7 @@ def main() -> int:
 
     # Load state and eval job
     state = ValidatorState.load(state_dir)
+    fingerprint_registry = load_fingerprint_registry(state_dir)
     eval_job = EvalJob.load(state_dir)
     has_work = eval_job is not None and (
         eval_job.challengers or eval_job.leader or eval_job.runner_up
@@ -406,6 +408,7 @@ def main() -> int:
             collected_tf_output_texts=tf_output_texts,
             collected_tf_miner_tokens=tf_miner_tokens,
             max_model_len=mml,
+            fingerprint_registry=fingerprint_registry,
         )
         _queue_teacher_forcing(
             record,
@@ -489,6 +492,7 @@ def main() -> int:
             collected_tf_miner_tokens=tf_miner_tokens,
             max_model_len=mml,
             on_pulled=_on_challenger_pulled,
+            fingerprint_registry=fingerprint_registry,
         )
         _queue_teacher_forcing(
             record,
